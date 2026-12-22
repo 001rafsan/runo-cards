@@ -9,7 +9,8 @@ const button = (cls, text, onclick) => { const b = el('button', cls, text); b.ty
 const face = c => { const i = el('i', 'face'); i.style.backgroundImage = `url(${faceUrl(c)})`; i.dataset.c = c; return i; };
 
 // stepper: what the host's - / + changes in the lobby: player count ('size') or match length ('mode')
-export function createRooms({ note, sound, size, mode = () => undefined, rules = () => 'normal', min = 2, stepper = { key: 'size', list: [2, 3, 4, 5, 6, 7], label: n => `${n} জন` } }) {
+// steppers: list may be a function of the room (each game has its own sizes and lengths); gameName: the room's game for everyone to see
+export function createRooms({ note, sound, size, mode = () => undefined, rules = () => 'normal', min = 2, stepper = { key: 'size', list: [2, 3, 4, 5, 6, 7], label: n => `${n} জন` }, steppers = [stepper], gameName = null }) {
   const dlg = $('d-room'), body = $('room-body'); let view = null, room = null, near = [], asked = null, expires = 0, life = 60_000, seen = new Set(), codeShown = '';
   const offline = () => { if (net.up) return false; note('রুম সার্ভার পাওয়া যাচ্ছে না। ইন্টারনেট বা ওয়াইফাই দেখে আবার চেষ্টা করো।'); return true; };
   // Address friends can open. A phone cannot reach "localhost", so use this computer's Wi-Fi address.
@@ -32,7 +33,7 @@ export function createRooms({ note, sound, size, mode = () => undefined, rules =
     if (host) {
       const link = address(), code = el('div', 'code'); [...room.code].forEach((d, i) => { const s = el('span', '', d); s.style.animationDelay = i * 45 + 'ms'; code.append(s); }); if (room.code === codeShown) code.classList.add('still'); codeShown = room.code;
       const ring = el('div', 'ring'); ring.id = 'ring'; ring.innerHTML = '<svg viewBox="0 0 44 44"><circle cx="22" cy="22" r="19"/><circle cx="22" cy="22" r="19" pathLength="100"/></svg><b></b>';
-      const share = async () => { const url = link ? `${link}/?room=${room.code}` : '', text = `RUNO ব্রিজ খেলি! কোড: ${room.code}${url ? '\n' + url : ''}`; if (navigator.share) { try { await navigator.share({ title: 'RUNO', text }); } catch { /* closed */ } } else copy(text); };
+      const share = async () => { const url = link ? `${link}/?room=${room.code}` : '', text = `RUNO কার্ডস খেলি! কোড: ${room.code}${url ? '\n' + url : ''}`; if (navigator.share) { try { await navigator.share({ title: 'RUNO', text }); } catch { /* closed */ } } else copy(text); };
       const acts = el('div', 'acts', button('main', 'শেয়ার করো', share), button('', 'কোড কপি', () => copy(room.code)), button('', 'নতুন কোড', () => { sound.tick(); send({ t: 'code' }); }));
       const top = el('div', 'code-box', el('small', '', 'রুমের কোড, ৬০ সেকেন্ড চলবে'), el('div', 'code-row', code, ring), acts);
       const qr = link ? el('div', 'qr') : null; if (qr) { qr.innerHTML = renderSVG(`${link}/?room=${room.code}`, { border: 1, blackColor: '#0a0a0a', whiteColor: '#fff' }); qr.append(el('small', '', link.replace(/^https?:\/\//, ''))); }
@@ -44,15 +45,18 @@ export function createRooms({ note, sound, size, mode = () => undefined, rules =
       const c = el('div', 'seat-card' + (p.on ? '' : ' off') + (seen.has(p.uid) ? ' still' : ''), face(p.char), el('b', '', p.name), el('small', '', p.uid === room.host ? 'হোস্ট' : p.uid === net.me?.uid ? 'তুমি' : p.on ? 'তৈরি' : 'সংযোগ গেছে'));
       if (host && p.uid !== room.host) { const x = button('kick', '×', () => send({ t: 'kick', uid: p.uid })); x.setAttribute('aria-label', `${p.name}-কে বের করো`); c.append(x); } list.append(c); seen.add(p.uid);
     }
+    if (gameName) kids.push(el('p', 'room-game', 'খেলা: ', el('b', '', gameName(room.rules))));
     kids.push(list);
     if (host) {
-      const L = stepper.list, now = room[stepper.key], i = L.indexOf(now), to = d => send({ t: 'setup', [stepper.key]: L[Math.max(0, Math.min(L.length - 1, i + d))] });
-      const step = el('div', 'step', button('', '−', () => to(-1)), el('b', '', bn(stepper.label(now))), button('', '+', () => to(1)));
-      step.firstChild.disabled = i <= 0 || (stepper.key === 'size' && now <= room.players.length); step.lastChild.disabled = i >= L.length - 1;
-      step.firstChild.setAttribute('aria-label', 'কমাও'); step.lastChild.setAttribute('aria-label', 'বাড়াও');
+      const steps = steppers.map(st => {
+        const L = typeof st.list === 'function' ? st.list(room) : st.list, now = room[st.key], i = L.indexOf(now), to = d => send({ t: 'setup', [st.key]: L[Math.max(0, Math.min(L.length - 1, i + d))] });
+        const step = el('div', 'step', button('', '−', () => to(-1)), el('b', '', bn(st.label(now))), button('', '+', () => to(1)));
+        step.firstChild.disabled = i <= 0 || (st.key === 'size' && now <= room.players.length); step.lastChild.disabled = i >= L.length - 1;
+        step.firstChild.setAttribute('aria-label', 'কমাও'); step.lastChild.setAttribute('aria-label', 'বাড়াও'); return step;
+      });
       const bots = Object.assign(document.createElement('input'), { type: 'checkbox', checked: room.bots, onchange: e => send({ t: 'setup', bots: e.target.checked }) });
       const go = button('main go', 'খেলা শুরু', () => { send({ t: 'start' }); }); go.disabled = !room.bots && room.players.length < min;
-      kids.push(el('div', 'room-foot', step, el('label', '', bots, 'খালি আসনে বট'), button('', 'রুম ছাড়ি', leave), go));
+      kids.push(el('div', 'room-foot', ...steps, el('label', '', bots, 'খালি আসনে বট'), button('', 'রুম ছাড়ি', leave), go));
     } else kids.push(el('div', 'room-foot', el('p', 'dots', 'হোস্ট শুরু করলেই খেলা খুলবে'), button('', 'রুম ছাড়ি', leave)));
     body.replaceChildren(...kids); clock();
   }

@@ -1,34 +1,49 @@
-// node src/engine.test.js — whole matches between bots, checking the rules at every move
-import { Game, think, applyMove, seeded, viewFor, adopt, roundPoints, SUITS } from './engine.js';
+// node src/engine.test.js — whole matches between bots in every game, checking the rules and the views at every move
+import { GAMES, create, think, applyMove, seeded, viewFor, adopt, sanitize, fit, gameOf } from './engine.js';
+import { meldType, setRank, bestMelds } from './games/core.js';
 const ok = (c, m) => { if (!c) { console.error('FAIL', m); process.exit(1); } };
 
-let rounds = 0, tricks = 0;
-for (let s = 1; s <= 400; s++) {
-  const rnd = seeded(s), g = new Game({ rnd, rounds: 1 + (s % 5), strict: s % 2 === 0 });
-  ok(g.hands.every(h => h.length === 13 && h.some(x => x.c === 's')), 'deal');
-  ok(new Set(g.hands.flat().map(x => x.c + x.v)).size === 52, 'one deck');
-  for (let guard = 0; guard < 5000 && !g.over; guard++) {
-    if (g.phase === 'over') { ok(applyMove(g, 0, { t: 'deal' }), 'next round'); continue; }
-    const p = g.turn, a = think(g, rnd);
-    if (a.t === 'play') {
-      const lead = g.lead, card = g.hands[p].find(x => x.id === a.id);
-      if (lead && g.hands[p].some(x => x.c === lead)) ok(card.c === lead, 'must follow suit');
-      if (g.strict && lead && card.c !== lead && g.hands[p].some(x => x.c === 's')) ok(card.c === 's', 'strict: must trump');
-      const other = g.hands[(p + 1) % 4][0]; if (other) ok(!applyMove(g, p, { t: 'play', id: other.id }), 'card from another hand');
+// ---- a few rule checks by hand
+const C = (s) => s.split(' ').map((x, i) => ({ id: i, c: x.at(-1), v: x.slice(0, -1) }));
+ok(meldType(C('5h 6h 7h'), '2') === 'pure', 'pure run');
+ok(meldType(C('Qs Ks As'), '2') === 'pure', 'Q-K-A run');
+ok(meldType(C('As 2s 3s'), '9') === 'pure', 'A-2-3 run');
+ok(meldType(C('5h 9c 7h'), '9') === 'run', 'run with a wild');
+ok(meldType(C('8h 8c 8s'), '2') === 'trial', 'set');
+ok(meldType(C('8h 8h 8s'), '2') === null, 'set with the same suit twice');
+ok(meldType(C('8h 9c 10s'), '2') === null, 'mixed suits');
+ok(setRank(C('Ah Ad Ac'))[0] === 6 && setRank(C('2s 3s 4s'))[0] === 5 && setRank(C('Ks Kd 4c'))[0] === 2, 'set ranks');
+ok(bestMelds(C('5h 6h 7h 8c 8d 8s 2c 3c 4c Js Qs Ks Ah'), 'x').left === 10, 'best melds leave the ace');
+ok(sanitize({ t: 'play', id: 3, evil: 1 }).evil === undefined && sanitize({ t: '<x>' }) === null && sanitize({ t: 'sets', groups: [[1, 'a'], 3] }).groups[0][1] === -1, 'sanitize');
+ok(fit('hazari', 9).size === 4 && fit('78', 4).size === 2 && fit('rummy', 0).size === 4 && fit('hazari', 4, 3).mode === 1000, 'fit');
+
+let deals = 0, moves = 0;
+for (const M of GAMES.filter(m => !process.env.ONLY || process.env.ONLY.split(",").includes(m.id))) {
+  const t0 = Date.now(); let gdeals = 0;
+  for (let n = M.min; n <= M.max; n++) for (let s = 1; s <= (M.id === 'marriage' ? 4 : 12); s++) {
+    const rnd = seeded(s * 31 + n), mode = M.modes[s % M.modes.length], g = create({ n, rnd, rules: M.id, mode: M.modes.length > 2 ? M.modes[0] : mode });
+    ok(g.n === n && g.kind === M.id, `${M.id} size`);
+    for (let guard = 0; guard < 20000 && !g.over; guard++) {
+      if (g.phase === 'over') { ok(applyMove(g, -1, { t: 'deal' }), `${M.id} deal`); continue; }
+      const p = g.turn; ok(p >= 0 && p < n, `${M.id} turn ${p} phase ${g.phase}`);
+      // every seat's view: no other hand, ui and table draw without throwing
+      if (guard % (M.id === 'rummy' || M.id === 'marriage' ? 25 : 3) === 0) for (let q = 0; q < n; q++) {
+        const v = viewFor(g, q); ok(v.rnd === undefined, 'no rnd in view');
+        v.hands.forEach((h, k) => ok(k === q || !Array.isArray(h), `${M.id} hand ${k} leaked to ${q}`));
+        const a = adopt(v), u = M.ui(a, q, {}); ok(u && typeof u.title === 'string' && Array.isArray(u.score), `${M.id} ui`);
+        for (const id of u.playable || []) ok(Array.isArray(a.hands[q]) && a.hands[q].some(x => x.id === id), `${M.id} playable not in hand`);
+        M.table(a);
+      }
+      { const copy = { ...JSON.parse(JSON.stringify({ ...g, rnd: 0 })), rnd: seeded(1) }; ok(!applyMove(copy, (p + 1) % n, think(copy, copy.rnd)), `${M.id} out of turn`); }
+      const a = think(g, rnd); ok(a, `${M.id} bot had nothing (${g.phase})`);
+      const before = JSON.stringify(g.scores);
+      ok(applyMove(g, p, sanitize(a)), `${M.id} bot move refused ${JSON.stringify(a)} phase ${g.phase}`); moves++;
+      if (g.phase === 'over') { deals++; gdeals++; ok(g.got && g.got.length === n && JSON.stringify(g.scores) !== before || g.got.every(x => x === 0), `${M.id} scores`);
+        const v = viewFor(g, 0), e = M.end(adopt(v)); ok(e.rows.length === n, `${M.id} end rows`); ok(g.winners.length >= 1 && g.winners.every(w => w >= 0 && w < n), `${M.id} winners`); }
     }
-    ok(!applyMove(g, (p + 1) % 4, a), 'out of turn refused');
-    const before = g.tricks; ok(applyMove(g, p, a), 'bot move legal'); if (g.tricks > before) tricks++;
-    if (g.phase === 'over') {
-      rounds++; ok(g.won.reduce((x, y) => x + y, 0) === 13, '13 tricks');
-      ok(g.got.every((x, q) => x === roundPoints(g.bids[q], g.won[q])), 'scoring');
-    }
+    ok(g.over, `${M.id} n=${n} seed ${s}: match never ended (round ${g.round}, phase ${g.phase})`);
   }
-  ok(g.over && g.winner === g.scores.indexOf(Math.max(...g.scores)), 'match ends with the top score');
-  // a seat's view never shows another hand, and works as a game on the phone
-  const h = new Game({ rnd: seeded(s + 9000) }), v = viewFor(h, 2);
-  ok(Array.isArray(v.hands[2]) && v.hands.every((x, q) => q === 2 || x === 13), 'view hides other hands');
-  ok(!JSON.stringify(v).includes('"rnd"'), 'no random state in view');
-  const a = adopt(v); ok(a.hands[0].length === 13 && a.hands[0][0].c === 'x', 'adopt makes backs');
+  console.log(`${M.id.padEnd(10)} ${String(gdeals).padStart(4)} deals  ${Date.now() - t0} ms`);
 }
-ok(roundPoints(3, 5) === 32 && roundPoints(4, 2) === -40, 'points');
-console.log(`OK ${rounds} rounds, ${tricks} tricks`);
+ok(gameOf('nope').id === 'bridge', 'unknown game');
+console.log(`OK ${GAMES.length} games, ${deals} deals, ${moves} moves`);

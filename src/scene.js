@@ -215,8 +215,8 @@ export function createScene(el) {
   const remove = id => { const o = cards.get(id); stop(o); scene.remove(o.g); cards.delete(id); };
   // Upright screens split a big hand into rows; row 0 is at the back
   const rows = n => L.tall && n > 9 ? n > 18 ? 3 : 2 : 1, per = n => Math.ceil(n / rows(n)), spread = n => { const A = hand(); return Math.min(A.step, A.max / Math.max(1, per(n) - 1)); };
-  function handPose(i, n, sel) {
-    const A = hand(), P = per(n), r = Math.floor(i / P), c = Math.min(P, n - r * P), k = i % P - (c - 1) / 2, on = i === sel, push = sel >= 0 && !on && Math.floor(sel / P) === r ? Math.sign(i - sel) * A.w * .21 : 0, d = 9 - i * .012 - r * .35;
+  function handPose(i, n, sel, lift) {
+    const A = hand(), P = per(n), r = Math.floor(i / P), c = Math.min(P, n - r * P), k = i % P - (c - 1) / 2, on = i === sel || !!lift?.has(i), push = sel >= 0 && i !== sel && Math.floor(sel / P) === r ? Math.sign(i - sel) * A.w * .21 : 0, d = 9 - i * .012 - r * .35;
     const ang = -rad(k * Math.min(1.75, 12 / P)), y = A.y - (rows(n) - 1 - r) * A.w * .52 - (on ? A.w * .29 : 0) + Math.abs(k) ** 1.6 * .35 * Math.min(1, 7 / P);
     return { p: at(L.W / 2 + k * spread(n) + push, y, d), q: camQ.clone().multiply(roll(on ? ang + .02 : ang)), s: A.w / F * d };
   }
@@ -230,11 +230,15 @@ export function createScene(el) {
     return { p: V(g.x * k + (R() - .5) * .12, .012 + i * .01, .3 + (g.z - .3) * k + (R() - .5) * .12), q: FLAT.clone().multiply(roll((R() - .5) * .5)), s: 1.05 };
   }
   // a finished trick goes to its winner, small, and vanishes
+  // the open pile in the middle (rummy's discard, bluff's face-down heap)
+  function pilePose(i, id, n) { const R = rng(id * 131 + 7), up = Math.max(0, i - n + 6); return { p: V(.05 + (R() - .5) * .16, .014 + up * .006, .25 + (R() - .5) * .12), q: FLAT.clone().multiply(roll((R() - .5) * .7)), s: 1.05 }; }
+  // a card shown face up beside the deck (rummy's wild-card pointer)
+  function openPose() { const d = deckPos; return { p: V(d.x + .78, .012, d.z + .1), q: FLAT.clone().multiply(roll(.25)), s: .95 }; }
   function wonPose(seat) { const s = slots[seat], g = s ? ground(s.x, Math.min(s.y, L.H - 40) - s.h * .2) : V(0, 0, 5); return { p: V(g.x * .8, .3, g.z * .8), q: FLAT.clone(), s: .35 }; }
 
   // Move every card to where the game says it is; cards that changed place fly there.
   // game: { hands (by screen seat), trick: [{ s: screen seat, card }], sweep: screen seat that took the last trick }
-  function sync(game, { sel = -1, stagger = .07 } = {}) {
+  function sync(game, { sel = -1, stagger = .07, lift = null } = {}) {
     const jobs = [], seen = new Set(); let k = 0;
     const go = (c, where, t, late) => {
       seen.add(c.id); let o = cards.get(c.id);
@@ -245,7 +249,10 @@ export function createScene(el) {
       jobs.push(move(o, t, moved ? { dur: .46, delay: late ? k++ * stagger : 0, arc: from === 'deck' ? 1.3 : .8 } : { dur: .2 }));
     };
     (game.trick || []).forEach((t, i) => go(t.card, 'trick', trickPose(t.s, i, t.card.id)));
-    for (let i = 0; i < 13; i++) game.hands.forEach((h, p) => { if (h[i] && slots[p]) go(h[i], 'h' + p, p ? seatPose(p, i, h.length) : handPose(i, h.length, sel), true); });
+    (game.pile || []).forEach((c, i, a) => go(c, 'pile', pilePose(i, c.id, a.length)));
+    if (game.open) go(game.open, 'open', openPose());
+    const most = Math.max(0, ...game.hands.map(h => h?.length || 0));
+    for (let i = 0; i < most; i++) game.hands.forEach((h, p) => { if (h?.[i] && slots[p]) go(h[i], 'h' + p, p ? seatPose(p, i, h.length) : handPose(i, h.length, sel, lift), true); });
     for (const [id, o] of [...cards]) {
       if (seen.has(id) || o.where === 'gone') continue;
       o.where = 'gone'; o.h.visible = false;
@@ -254,10 +261,10 @@ export function createScene(el) {
     }
     return Promise.all(jobs);
   }
-  function select(hand, sel, glow) {
+  function select(hand, sel, glow, lift) {
     hand.forEach((c, i) => {
       const o = cards.get(c.id); if (!o || o.where !== 'h0') return;
-      o.h.visible = i === sel && glow; const t = handPose(i, hand.length, sel);
+      o.h.visible = (i === sel && glow) || !!lift?.has(i); const t = handPose(i, hand.length, sel, lift);
       if (o.a && o.a.arc) o.a.t = t; else move(o, t, { dur: .13 });
     });
   }

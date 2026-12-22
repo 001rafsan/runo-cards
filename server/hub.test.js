@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Hub } from './hub.js';
 import { openDb } from './db.js';
-import { think, adopt, GAME } from '../src/engine.js';
+import { think, adopt, fit } from '../src/engine.js';
 
 const store = openDb(':memory:');
 const hub = new Hub({
@@ -38,7 +38,7 @@ await b.say({ t: 'login', user: 'rafi_1', pass: 'wrong' }); A.equal(b.last('bad'
 await b.say({ t: 'constructor' }); await b.say({ t: 'on' });
 await b.say({ t: 'guest', name: 'মিতু', char: 'cat' }); await x.say({ t: 'guest', name: 'দূরের', char: 'shark' });
 
-await a.say({ t: 'create', size: GAME.max }); const code = a.last('room').code; A.match(code, /^\d{6}$/);
+await a.say({ t: 'create', size: 9 }); A.equal(a.last('room').size, 4); A.equal(a.last('room').rules, 'bridge'); const code = a.last('room').code; A.match(code, /^\d{6}$/);
 await b.say({ t: 'near', on: true }); await x.say({ t: 'near', on: true });
 A.equal(b.last('near').rooms.length, 1); A.equal(x.last('near').rooms.length, 0); // nearby means same network
 const id = b.last('near').rooms[0].id; await x.say({ t: 'join', id }); A(x.last('denied'));
@@ -49,7 +49,7 @@ A.equal(b.last('room').players.length, 2); A.equal(b.last('room').code, null); A
 await x.say({ t: 'join', code }); A(x.last('asked')); await a.say({ t: 'answer', uid: x.last('me').uid, yes: false }); A.equal(x.all.filter(m => m.t === 'denied').length, 2);
 await nap(350); await x.say({ t: 'join', code }); A.match(x.last('denied').text, /মেয়াদ/); await a.say({ t: 'code' }); A.notEqual(a.last('room').code, code);
 
-await b.say({ t: 'start' }); A.equal(b.last('start'), undefined); await a.say({ t: 'start' }); A.equal(a.last('start').seats.length, GAME.max);
+await b.say({ t: 'start' }); A.equal(b.last('start'), undefined); await a.say({ t: 'start' }); A.equal(a.last('start').seats.length, fit('bridge').max);
 // every device gets only what its seat may see: its own hand, the table and counts; never another hand
 const view = c => adopt(c.all.filter(m => (m.t === 'act' && m.s) || m.t === 'start').at(-1).s);
 const sA = a.last('start'), sB = b.last('start'); A.equal(sA.seed, undefined); A.equal(sA.log, undefined); A.equal(sA.s.rnd, undefined);
@@ -94,8 +94,14 @@ await g2.say({ t: 'admin', op: 'logout', token: tok }); await g2.say({ t: 'admin
 const g3 = client('adm3'); await g3.say({ t: 'guest', name: 'z' }); await g3.say({ t: 'admin', op: 'resume', token: tok }); A.equal(g3.last('admin').op, 'out');
 for (let i = 0; i < 6; i++) await g3.say({ t: 'admin', op: 'login', user: 'admin', pass: 'no' + i }); A.match(g3.last('admin').text, /এক মিনিট/);
 // the room's rule set travels to the game and to every player's start
-const k1 = client('k'); await k1.say({ t: 'guest', name: 'কড়া' }); await k1.say({ t: 'create', rules: 'strict' }); A.equal(k1.last('room').rules, 'strict');
-await k1.say({ t: 'start' }); A.equal(k1.last('start')?.rules, 'strict'); A.equal(hub.rooms.get(k1.last('room').id).game.strict, true); A.equal(hub.rooms.get(k1.last('room').id).game.hands[0].length, 13);
+const k1 = client('k'); await k1.say({ t: 'guest', name: 'রামি' }); await k1.say({ t: 'create', rules: 'hazari', size: 6, mode: 3 });
+A.equal(k1.last('room').rules, 'hazari'); A.equal(k1.last('room').size, 4); A.equal(k1.last('room').mode, 1000); // each game keeps its own limits
+await k1.say({ t: 'setup', rules: 'nope' }); A.equal(k1.last('room').rules, 'bridge');
+await k1.say({ t: 'setup', rules: 'rummy', size: 6, mode: 7 }); A.equal(k1.last('room').size, 6); A.equal(k1.last('room').mode, 7);
+await k1.say({ t: 'setup', rules: '78' }); A.equal(k1.last('room').size, 2); await k1.say({ t: 'setup', rules: 'rummy', size: 3 });
+await k1.say({ t: 'start' }); A.equal(k1.last('start')?.rules, 'rummy'); const kg = hub.rooms.get(k1.last('room').id).game;
+A.equal(kg.kind, 'rummy'); A.equal(kg.n, 3); A.equal(kg.hands[0].length, 13); A.equal(k1.last('start').s.deck > 50, true); // the deck goes out as a count
+A(k1.last('start').s.hands.every((h, q) => q === k1.last('start').me || typeof h === 'number'), 'rummy hands hidden');
 await k1.say({ t: 'leave' });
 // voice: call set-up passes only between people of one room, big messages included
 const v1 = client('v'), v2 = client('v'), v3 = client('v'), v4 = client('w');

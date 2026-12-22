@@ -1,6 +1,6 @@
 // Accounts, rooms, online games, coins, voice signalling and the admin panel. Knows nothing about sockets or storage,
 // so the same code runs on a PC in the house (server/node.js) and on Cloudflare (server/worker.js).
-import { think, applyMove, viewFor, sanitize, waitFor, create, GAME, VARIANTS } from '../src/engine.js';
+import { think, applyMove, viewFor, sanitize, waitFor, create, fit, publicMove, GAME, VARIANTS } from '../src/engine.js';
 import { verifyFirebaseToken } from './firebase-verify.js';
 import { memoryPlayers } from './players-sql.js';
 
@@ -10,7 +10,9 @@ export const AWAY_MS = 300_000, BYE_MS = 15_000; // a minimised app keeps its se
 export const SETTINGS = { turn: [30, 10, 60], code: [60, 30, 300], startCoins: [500, 0, 100000], winMax: [200, 10, 10000], loseCoins: [20, 0, 1000], matchBonus: [100, 0, 10000], soloWin: [10, 0, 1000] };
 const FLAGS = { voice: true, maintenance: false };
 const BOTS = { monster: 'মন্সটু', gecko: 'গেকো', cat: 'ক্যাটি', shark: 'শার্কি', dragon: 'ড্রাগি', panda: 'পান্ডু', bunny: 'বানি' };
-const CHARS = Object.keys(BOTS), variant = x => VARIANTS.includes(x) ? x : VARIANTS[0], modeOf = x => GAME.modes.includes(+x) ? +x : GAME.mode;
+const CHARS = Object.keys(BOTS), variant = x => VARIANTS.includes(x) ? x : VARIANTS[0];
+// each game has its own table size and match length
+const cap = r => fit(r.rules).max, low = r => fit(r.rules).min;
 const hexes = b => Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
 const hex = n => hexes(crypto.getRandomValues(new Uint8Array(n)));
 const digits = () => String(crypto.getRandomValues(new Uint32Array(1))[0] % 1e6).padStart(6, '0');
@@ -183,7 +185,7 @@ export class Hub {
   closed(c) { if (!this.cfg.maintenance || c.who.stats?.role === 'admin') return false; c.send({ t: 'denied', text: 'সার্ভারে রক্ষণাবেক্ষণ চলছে। একটু পরে আবার চেষ্টা করো' }); return true; }
   on_create(c, m, r) {
     if (r) return this.tell(r); if (this.closed(c)) return; const w = c.who; this.on_cancel(c);
-    r = { id: hex(6), net: c.net, host: w.uid, size: Math.min(MAX, Math.max(MIN, m.size | 0 || MAX)), bots: m.bots !== false, rules: variant(m.rules), mode: modeOf(m.mode), players: [this.seat(w, [])], asks: [], game: null, made: Date.now() };
+    r = { id: hex(6), net: c.net, host: w.uid, size: fit(variant(m.rules), m.size).size, bots: m.bots !== false, rules: variant(m.rules), mode: fit(variant(m.rules), 0, m.mode).mode, players: [this.seat(w, [])], asks: [], game: null, made: Date.now() };
     w.room = r.id; this.rooms.set(r.id, r); this.newCode(r); this.tell(r); this.nearby(); this.sample();
   }
   tell(r) {
@@ -195,13 +197,14 @@ export class Hub {
   nearby(only) {
     for (const c of only ? [only] : this.conns) {
       if (!c.near || !c.who) continue;
-      const list = [...this.rooms.values()].filter(r => r.net === c.net && !r.game && r.players.length < MAX && r.host !== c.who.uid);
+      const list = [...this.rooms.values()].filter(r => r.net === c.net && !r.game && r.players.length < cap(r) && r.host !== c.who.uid);
       c.send({ t: 'near', rooms: list.map(r => { const h = r.players.find(p => p.uid === r.host) || r.players[0]; return { id: r.id, name: h.name, char: h.char, count: r.players.length, size: r.size }; }) });
     }
   }
   on_near(c, m) { c.near = !!m.on; if (c.near) this.nearby(c); }
   on_code(c, m, r) { if (r && r.host === c.who.uid) { this.newCode(r); this.tell(r); } }
-  on_setup(c, m, r) { if (!r || r.host !== c.who.uid || r.game) return; if (m.size) r.size = Math.min(MAX, Math.max(MIN, r.players.length, m.size | 0)); if ('bots' in m) r.bots = !!m.bots; if (m.rules) r.rules = variant(m.rules); if (m.mode) r.mode = modeOf(m.mode); this.tell(r); this.nearby(); }
+  on_setup(c, m, r) { if (!r || r.host !== c.who.uid || r.game) return; if (m.rules && fit(variant(m.rules)).max >= r.players.length) { const was = r.rules; r.rules = variant(m.rules); if (was !== r.rules) { r.size = fit(r.rules, Math.max(r.players.length, r.size)).size; r.mode = fit(r.rules).mode; } }
+    if (m.size) r.size = Math.min(cap(r), Math.max(low(r), r.players.length, m.size | 0)); if ('bots' in m) r.bots = !!m.bots; if (m.mode) r.mode = fit(r.rules, 0, m.mode).mode; this.tell(r); this.nearby(); }
   on_join(c, m, mine) {
     const w = c.who, no = text => c.send({ t: 'denied', text });
     if (this.closed(c)) return;
@@ -213,7 +216,7 @@ export class Hub {
     }
     if (r === mine) return this.tell(mine);
     if (mine?.game) return no('আগে চলতি খেলা থেকে বের হও');
-    if (r.game) return no('খেলা শুরু হয়ে গেছে'); if (r.players.length >= MAX || r.asks.length >= 12) return no('রুম ভরে গেছে');
+    if (r.game) return no('খেলা শুরু হয়ে গেছে'); if (r.players.length >= cap(r) || r.asks.length >= 12) return no('রুম ভরে গেছে');
     if (mine) { this.leave(w); c.send({ t: 'left' }); } // asking to join another room closes the one you made
     this.on_cancel(c); r.asks.push({ uid: w.uid, name: w.name, char: w.char }); w.asked = r.id;
     c.send({ t: 'asked', name: r.players.find(p => p.uid === r.host)?.name }); this.tell(r);
@@ -225,7 +228,7 @@ export class Hub {
     if (w?.conn) {
       w.asked = null;
       if (!m.yes) w.conn.send({ t: 'denied', text: 'হোস্ট এবার ঢুকতে দেয়নি' });
-      else if (r.game || r.players.length >= MAX) w.conn.send({ t: 'denied', text: 'রুমে আর জায়গা নেই' });
+      else if (r.game || r.players.length >= cap(r)) w.conn.send({ t: 'denied', text: 'রুমে আর জায়গা নেই' });
       else { if (w.room && w.room !== r.id) this.leave(w); r.players.push(this.seat(w, r.players)); r.size = Math.max(r.size, r.players.length); w.room = r.id; w.conn.send({ t: 'joined' }); }
     }
     this.tell(r); this.nearby();
@@ -261,7 +264,7 @@ export class Hub {
     if (!r || r.host !== c.who.uid || (r.game && r.game.phase !== 'over') || this.closed(c)) return;
     const seats = r.players.map(p => ({ uid: p.uid, name: p.name, char: p.char, bot: false }));
     if (r.bots) while (seats.length < r.size) { const ch = CHARS.find(x => !seats.some(s => s.char === x)); seats.push({ uid: null, name: BOTS[ch], char: ch, bot: true }); }
-    if (seats.length < MIN) return c.send({ t: 'note', text: `অন্তত ${'০১২৩৪৫৬৭৮৯'[MIN]} জন লাগবে। বন্ধুকে ডাকো, না হলে বট চালু করো` });
+    if (seats.length < low(r) || seats.length > cap(r)) return c.send({ t: 'note', text: seats.length > cap(r) ? `এই খেলায় সর্বোচ্চ ${'০১২৩৪৫৬৭৮৯'[cap(r)]} জন` : `অন্তত ${'০১২৩৪৫৬৭৮৯'[low(r)]} জন লাগবে। বন্ধুকে ডাকো, না হলে বট চালু করো` });
     r.seats = seats; r.game = create({ n: seats.length, rnd: secureRnd, rules: r.rules, mode: r.mode }); r.log = [];
     this.refuse(r, 'খেলা শুরু হয়ে গেছে'); r.wait = waitFor(r.game, { t: 'deal' }); this.count('games');
     this.tell(r); this.schedule(r); r.players.forEach(p => this.sendStart(r, p)); this.nearby(); this.sample();
@@ -269,8 +272,8 @@ export class Hub {
   sendStart(r, p) { const me = r.seats.findIndex(s => s.uid === p.uid); this.people.get(p.uid)?.conn?.send({ t: 'start', s: viewFor(r.game, me), fresh: r.log.length === 0, seats: r.seats, me, left: this.left(r), turnMs: this.turnMs, rules: r.rules, mode: r.mode }); }
   // one move to everybody at the table, each with the state they are allowed to see
   castAct(r, p, a, x) {
-    const i = r.log.length - 1, left = this.left(r);
-    for (const q of r.players) { const me = r.seats.findIndex(s => s.uid === q.uid); this.people.get(q.uid)?.conn?.send({ t: 'act', i, p, a, x, s: viewFor(r.game, me), left }); }
+    const i = r.log.length - 1, left = this.left(r), seen = publicMove(r.game, a);
+    for (const q of r.players) { const me = r.seats.findIndex(s => s.uid === q.uid); this.people.get(q.uid)?.conn?.send({ t: 'act', i, p, a: me === p ? a : seen, x, s: viewFor(r.game, me), left }); }
   }
   left(r) { return Math.max(0, (r.due || 0) - Date.now()); }
   on_act(c, m, r) {
@@ -287,12 +290,12 @@ export class Hub {
   }
   // a round ended: the winner earns coins, everybody else pays a little; a finished match adds a bonus
   async settle(r) {
-    const g = r.game, w = g.winner, C = this.cfg; this.count('rounds');
+    const g = r.game, ws = g.winners?.length ? g.winners : [g.winner], C = this.cfg; this.count('rounds');
     for (const [p, s] of r.seats.entries()) {
       if (!isAccount(s.uid)) continue;
       const st = this.people.get(s.uid)?.stats || await this.db.getStats(s.uid); if (!st) continue;
       st.rounds++; if (g.over) st.games++;
-      if (p === w) { const k = Math.min(C.winMax, Math.max(10, g.prize | 0)) + (g.over ? C.matchBonus : 0); st.round_wins++; st.coins += k; st.won += k; st.best = Math.max(st.best, g.gained | 0); if (g.over) st.wins++; }
+      if (ws.includes(p)) { const k = Math.min(C.winMax, Math.max(10, g.prize | 0)) + (g.over ? C.matchBonus : 0); st.round_wins++; st.coins += k; st.won += k; st.best = Math.max(st.best, g.gained | 0); if (g.over) st.wins++; }
       else { const k = Math.min(st.coins, C.loseCoins); st.coins -= k; st.lost += k; }
       await this.save(st);
     }

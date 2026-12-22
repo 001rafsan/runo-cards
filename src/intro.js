@@ -15,28 +15,23 @@ const replay = (el, c) => { el.classList.remove(c); void el.offsetWidth; el.clas
 
 const SOFT = { willReadFrequently: true }; // painted once on the CPU: keeps the GPU free for the counter while loading
 const bn = x => String(x).replace(/\d/g, d => '০১২৩৪৫৬৭৮৯'[d]);
-// One look per match length, in each rule set. Four players always: you and three others.
-const MODES = { 3: { sub: 'ঝটপট এক দান' }, 5: { sub: 'আসল কল ব্রিজ' }, 7: { sub: 'লম্বা লড়াই' }, 10: { sub: 'টুর্নামেন্ট' } };
-const LOOK = {
-  normal: {
-    3: { title: 'QUICK', chip: 'তিন রাউন্ডের ঝড়', light: ['#13964f', '#b98a0c'], extra: ['ডাক', 'প্রতি রাউন্ডে ১ থেকে ৮ পিঠ ডাকো, ঠিক ততটা তোলো।'] },
-    5: { title: 'BRIDGE', chip: 'কল দাও, পিঠ তোলো', light: ['#c4142f', '#5b17cf'], extra: ['ইস্কাপন', 'স্পেড সবসময় তুরুপ, যেকোনো রংকে কাটে।'] },
-    7: { title: 'SEVEN', chip: 'সাত রাউন্ডের লড়াই', light: ['#e0561a', '#b0123f'], extra: ['বাড়তি পিঠ', 'ডাকের চেয়ে বেশি পেলে প্রতিটায় ০.১।'] },
-    10: { title: 'MASTER', chip: 'দশ রাউন্ড, এক চ্যাম্পিয়ন', light: ['#0f86b8', '#c21f6e'], extra: ['জরিমানা', 'ডাক না মিললে পুরো ডাকটাই মাইনাস।'] },
-  },
-  strict: {
-    3: { title: 'SHARP', chip: 'কড়া নিয়ম · তিন রাউন্ড', light: ['#1a8f3c', '#1559c9'], extra: ['কাটতেই হবে', 'রং না থাকলে হাতে স্পেড থাকলে স্পেডই দিতে হবে।'] },
-    5: { title: 'TRUMP', chip: 'কড়া কল ব্রিজ', light: ['#1559c9', '#d11f2a'], extra: ['কাটতেই হবে', 'রং না থাকলে স্পেড দিয়ে কাটতে হবে।'] },
-    7: { title: 'IRON', chip: 'কড়া নিয়ম · সাত রাউন্ড', light: ['#0c8f8a', '#e3a808'], extra: ['হিসাব', 'কে কোন রঙে শেষ, মনে রাখো।'] },
-    10: { title: 'LEGEND', chip: 'কড়া নিয়ম · দশ রাউন্ড', light: ['#d11f2a', '#1a8f3c'], extra: ['ধৈর্য', 'দশ রাউন্ড শেষে সবচেয়ে বেশি পয়েন্ট যার।'] },
-  },
+// One look per game: an English title, the menu chip, two studio lights and a fact from its rules.
+import { GAMES } from './engine.js';
+const LOOKS = {
+  bridge: ['BRIDGE', '#c4142f', '#5b17cf', 'bridge'], callbreak: ['BREAK', '#1559c9', '#d11f2a', 'break'], 29: ['TWENTY9', '#13964f', '#b98a0c', '29'], 28: ['TWENTY8', '#0c8f8a', '#e3a808', '28'],
+  hazari: ['HAZARI', '#e0561a', '#b0123f', '1000'], ninecards: ['NINE', '#0f86b8', '#c21f6e', '9 cards'], teenpatti: ['PATTI', '#b0123f', '#e3a808', 'teen patti'], 325: ['3·2·5', '#1a8f3c', '#1559c9', '3-2-5'],
+  78: ['7·8', '#d11f2a', '#1a8f3c', '7-8'], rummy: ['RUMMY', '#5b17cf', '#13964f', 'rummy'], bluff: ['BLUFF', '#e0561a', '#1559c9', 'bluff'], marriage: ['MARRIAGE', '#c21f6e', '#0c8f8a', 'marriage'],
+  judgement: ['JUDGE', '#b98a0c', '#5b17cf', 'judgement'], mendikot: ['MENDIKOT', '#13964f', '#c4142f', 'mendikot'], donkey: ['DONKEY', '#0f86b8', '#e0561a', 'donkey'],
 };
-const RULES = {
-  normal: { name: 'সাধারণ', cards: '৫২টি, প্রত্যেকে ১৩টি করে।', last: ['জয়', 'সব রাউন্ড শেষে সবচেয়ে বেশি পয়েন্ট যার।'], word: 'bridge' },
-  strict: { name: 'কড়া', cards: '৫২টি, প্রত্যেকে ১৩টি করে।', last: ['জয়', 'সব রাউন্ড শেষে সবচেয়ে বেশি পয়েন্ট যার।'], word: 'trump' },
-};
-const VARIANTS = Object.keys(RULES);
-Object.entries(MODES).forEach(([n, M]) => { M.label = `${bn(n)} রাউন্ড`; M.seats = [1, 2, 3]; });
+const MODES = {}, LOOK = { normal: {} }, RULES = {};
+for (const G of GAMES) {
+  const [title, a, b, word] = LOOKS[G.id] || [G.en.toUpperCase(), '#c4142f', '#5b17cf', G.en.toLowerCase()];
+  MODES[G.id] = { label: G.name, sub: G.short, seats: Array.from({ length: Math.min(6, G.def) - 1 }, (_, i) => i + 1) };
+  LOOK.normal[G.id] = { title, chip: G.short, light: [a, b], extra: G.rules[1] || G.rules[0] };
+  RULES[G.id] = { name: G.name, cards: G.cards, last: G.rules.at(-1), word };
+}
+const VARIANTS = ['normal'];
+const ORDER = GAMES.map(g => g.id), first = ORDER[0];
 
 function sprite(c, v, style = 'normal') { // rounded card picture, sharp and out of focus
   const src = cardMaterial(c, v, style).map.image, w = 200, h = 310, cut = document.createElement('canvas'); cut.width = w; cut.height = h;
@@ -68,14 +63,14 @@ function windowPath(g, cx, cy, w, h, r, rx, ry) { // rounded rect tilted in fake
   g.closePath();
 }
 
-export function createIntro({ S, mode, rules: rules0 = 'normal', names, preview, onPlay, onArrive, onMenu, onLogin, onRules, sound, news = () => '' }) {
+export function createIntro({ S, mode, names, preview, onPlay, onArrive, onMenu, onLogin, onRules, sound, news = () => '' }) {
   const root = $('intro'), cv = $('portal-canvas'), g = cv.getContext('2d'), portal = $('portal'), cursor = $('cursor');
-  let m = MODES[mode] ? +mode : 5, rules = LOOK[rules0] ? rules0 : 'normal', open = true, busy = true, ready = false, W = 0, H = 0;
+  let m = MODES[mode] ? String(mode) : first, rules = 'normal', open = true, busy = true, ready = false, W = 0, H = 0;
   let maskScale = 0, expansion = 0, glow = 0, rush = 1, rotX = 0, rotY = 0, toX = 0, toY = 0, shot = 0, shotAt = 0;
   const lights = {}, light = (k, r = rules) => lights[r + k] ??= paintLight(LOOK[r][k].light), coarse = matchMedia('(pointer: coarse)').matches; let from = light(m), to = from, fade = 1;
 
   // the flying cards are painted one per frame, never all at once; until then a card shows its back
-  const LISTS = { normal: [['s', 'A'], ['h', 'K'], ['d', 'Q'], ['c', 'J'], ['s', '10'], ['h', '7'], ['d', 'A'], ['c', '9'], ['s', 'K'], ['h', 'A']], strict: [['s', 'A'], ['s', 'K'], ['s', 'Q'], ['s', 'J'], ['h', 'A'], ['d', 'K'], ['c', 'Q'], ['s', '2'], ['d', '5'], ['c', 'A']] };
+  const LISTS = { normal: [['s', 'A'], ['h', 'K'], ['d', 'Q'], ['c', 'J'], ['s', '10'], ['h', '7'], ['d', 'A'], ['c', '9'], ['j', 'J0'], ['h', 'A']] };
   const decks = {}, backs = {}, deckOf = r => decks[r] ??= LISTS[r].map(() => null), paintOne = () => { const d = decks[rules], i = d.indexOf(null); if (i >= 0) d[i] = sprite(...LISTS[rules][i], rules); };
   let deck = deckOf(rules);
   const R = rng(31), spawn = (c, z) => { const a = R() * PI * 2, q = .34 + R() * .75; return Object.assign(c, { x: Math.cos(a) * q * 1.5, y: Math.sin(a) * q, z, rot: R() * 7, vr: (R() - .5) * .5, flip: R() * 7, vf: .25 + R() * .7, face: Math.floor(R() * 10) }); };
@@ -140,17 +135,17 @@ export function createIntro({ S, mode, rules: rules0 = 'normal', names, preview,
   }
   let leaving = false;
   function heading() {
-    const seat = MODES[m].seats[shot]; $('next-number').textContent = `[0${seat}]`; $('next-name').textContent = names()[seat]; if (ready) replay(root, 'caption');
+    const seat = MODES[m].seats[shot] ?? 1; $('next-number').textContent = `[0${seat}]`; $('next-name').textContent = names(m)[seat] || ''; if (ready) replay(root, 'caption');
   }
   function nextShot(now) { shot = (shot + 1) % MODES[m].seats.length; shotAt = now; heading(); setTimeout(() => S.chars.act(MODES[m].seats[shot], Math.random() < .5 ? 'toss' : 'joy', .8), 900); }
 
   function render(switching) {
-    const M = MODES[m], K = LOOK[rules][m], R = RULES[rules]; root.dataset.mode = m; root.dataset.rules = rules; $('title').textContent = K.title; $('chip').textContent = news() || K.chip; shot = 0; shotAt = performance.now(); heading();
+    const M = MODES[m], K = LOOK[rules][m], R = RULES[m]; root.dataset.mode = m; root.dataset.rules = rules; $('title').textContent = K.title; $('chip').textContent = news() || K.chip; shot = 0; shotAt = performance.now(); heading();
     document.querySelectorAll('.wordmark b').forEach(b => { b.textContent = R.word; });
-    portal.setAttribute('aria-label', `${M.label}, ${R.name} নিয়মে খেলা শুরু`);
-    const facts = [['প্রতিপক্ষ', M.seats.map(s => names()[s]).join(', ')], ['তাস', R.cards], K.extra, R.last];
+    portal.setAttribute('aria-label', `${M.label} খেলা শুরু`);
+    const facts = [['প্রতিপক্ষ', M.seats.map(s => names(m)[s]).join(', ') || '—'], ['তাস', R.cards], K.extra, R.last];
     $('mode-facts').replaceChildren(...facts.map(([k, v]) => { const d = document.createElement('div'); d.className = 'fact'; d.append(Object.assign(document.createElement('dt'), { textContent: k }), Object.assign(document.createElement('dd'), { textContent: v })); return d; }));
-    $('modes').replaceChildren(...Object.keys(MODES).map(Number).map(n => { const b = document.createElement('button'); b.className = 'mode' + (n === m ? ' active' : ''); b.type = 'button'; b.setAttribute('aria-pressed', n === m); b.append(MODES[n].label, Object.assign(document.createElement('small'), { textContent: MODES[n].sub })); b.onclick = () => choose(n); return b; }));
+    $('modes').replaceChildren(...ORDER.map(n => { const b = document.createElement('button'); b.className = 'mode' + (n === m ? ' active' : ''); b.type = 'button'; b.setAttribute('aria-pressed', n === m); b.append(MODES[n].label, Object.assign(document.createElement('small'), { textContent: MODES[n].sub })); b.onclick = () => choose(n); return b; })); $('modes').querySelector('.active')?.scrollIntoView?.({ block: 'nearest', inline: 'center' });
     document.querySelectorAll('#rules-switch button').forEach(b => { const on = b.dataset.rules === rules; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); });
     if (switching) replay($('modes'), 'is-switching');
     preview(m);
@@ -167,7 +162,7 @@ export function createIntro({ S, mode, rules: rules0 = 'normal', names, preview,
     m = n; from = to; to = light(n); fade = 0; render(true); aim(true); root.classList.remove('is-leaving-mode');
     const open_ = revealMask(); animate(v => { rush = .5 * (1 - v); }, 900); await wait(100); revealContent(); await open_; busy = false;
   }
-  const choose = n => change(n, rules, n > m ? 'up' : 'down');
+  const choose = n => change(n, rules, ORDER.indexOf(n) > ORDER.indexOf(m) ? 'up' : 'down');
   const setRules = r => change(m, r, r === VARIANTS[1] ? 'up' : 'down');
   document.querySelectorAll('#rules-switch button').forEach(b => { b.onclick = () => setRules(b.dataset.rules); });
   // phones: the switch sits with the title; wider screens: its own column on the right
@@ -186,7 +181,7 @@ export function createIntro({ S, mode, rules: rules0 = 'normal', names, preview,
     await animate(v => { expansion = 1 - v; rush = Math.sin(v * PI); }, ms); rush = 0; expansion = 0; root.classList.remove('is-transitioning'); replay(root, 'mask-revealing'); revealContent(); busy = false; shotAt = performance.now();
   }
   async function play(n) { // n: match length of an online game
-    if (busy || !open) return false; busy = true; if (n && MODES[n] && n !== m) { m = n; render(); }
+    if (busy || !open) return false; busy = true; if (n && MODES[n] && n !== m) { m = String(n); render(); }
     leaving = true; onPlay(m); await expand(); replay($('flash'), 'go'); (sound.gameOpen || sound.boom)(); S.home(0); onArrive(m); return true;
   }
   async function back_() { if (open) return; onMenu(); render(); leaving = false; aim(true); await shrink(); }
@@ -257,5 +252,5 @@ export function createIntro({ S, mode, rules: rules0 = 'normal', names, preview,
     setTimeout(() => $('preloader-count')?.remove(), 500); ready = true;
     await wait(calm ? 0 : 60); await revealMask(); document.body.classList.add('intro-ready'); shotAt = performance.now(); busy = false; await wait(calm ? 0 : 120); revealContent();
   }
-  return { preload, back: back_, play, visit, home, setRules, get rules() { return rules; }, get size() { return m; }, get busy() { return busy; }, get open() { return open; }, refresh: () => open && render(), chip: () => { $('chip').textContent = news() || LOOK[rules][m].chip; } };
+  return { preload, back: back_, play, visit, home, setRules, get rules() { return rules; }, get size() { return m; }, get busy() { return busy; }, get open() { return open; }, refresh: () => open && render(), chip: () => { $('chip').textContent = news() || LOOK[rules][m].chip; }, pick: n => { if (MODES[n] && n !== m) choose(n); } };
 }

@@ -1,8 +1,8 @@
 {
   "id": "./",
-  "name": "RUNO Call Bridge",
-  "short_name": "RUNO Bridge",
-  "description": "থ্রিডি কল ব্রিজ: বটের সঙ্গে বা বন্ধুদের সঙ্গে অনলাইনে, ভয়েস চ্যাটসহ",
+  "name": "RUNO Cards",
+  "short_name": "RUNO Cards",
+  "description": "থ্রিডি তাসের খেলা (কল ব্রিজ, কল ব্রেক, ২৯, রামি, তিন তাস সহ ১৫টি): বটের সঙ্গে বা বন্ধুদের সঙ্গে অনলাইনে, ভয়েস চ্যাটসহ",
   "lang": "bn",
   "dir": "ltr",
   "start_url": "./",

@@ -66,7 +66,7 @@ function tableArt() {
 }
 function gate(text) {
   $('app').hidden = true; $('gate').hidden = false; $('gate').classList.remove('done'); tableArt(); scramble($('gate'));
-  history.replaceState(null, '', import.meta.env.BASE_URL + 'admin/login'); document.title = 'লগ ইন · RUNO ব্রিজ অ্যাডমিন';
+  history.replaceState(null, '', import.meta.env.BASE_URL + 'admin/login'); document.title = 'লগ ইন · RUNO কার্ডস অ্যাডমিন';
   if (text) err(text); setTimeout(() => $('g-user').focus(), 60);
 }
 $('gate-form').onsubmit = e => {
@@ -109,7 +109,7 @@ function nav() {
 function go(s, push = false) {
   if (!SECTIONS.some(x => x[0] === s)) s = 'dash'; section = s; const url = import.meta.env.BASE_URL + 'admin/' + slug(s);
   if (location.pathname !== url) push ? history.pushState({ s }, '', url) : history.replaceState({ s }, '', url);
-  document.title = `${SECTIONS.find(x => x[0] === s)[1]} · RUNO ব্রিজ অ্যাডমিন`;
+  document.title = `${SECTIONS.find(x => x[0] === s)[1]} · RUNO কার্ডস অ্যাডমিন`;
   const [, name, sub] = SECTIONS.find(x => x[0] === s); $('title').textContent = name; $('sub').textContent = sub;
   if (s === 'players') loadPlayers(); if (s === 'settings' && snap) draft = { ...snap.cfg };
   $('view').classList.remove('in'); void $('view').offsetWidth; $('view').classList.add('in'); paint(true);

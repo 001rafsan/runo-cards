@@ -6,7 +6,7 @@ export { rng, spike };
 export const CW = 384, CH = 595;
 export const RED = '#d4142f', BLACK = '#16151a';
 const INK = '#17161a', NUM = '"Arimo",Arial,Helvetica,sans-serif', LOGO = '"Lilita One",Impact,sans-serif';
-export const WORD = 'RUNO', TAG = 'CALL BRIDGE', TOP = 'CALL IT!';
+export const WORD = 'RUNO', TAG = 'CARDS', TOP = 'DEAL IT!';
 const canvas = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h });
 const face = () => { const k = canvas(CW, CH), g = k.getContext('2d', { willReadFrequently: true }); return [k, g]; };
 const rr = (g, x, y, w, h, r) => { g.beginPath(); g.roundRect(x, y, w, h, r); };
@@ -43,6 +43,15 @@ function drawFace(c, v) {
   const [k, g] = face();
   g.fillStyle = INK; g.fillRect(0, 0, CW, CH); rr(g, 10, 10, CW - 20, CH - 20, 26);
   const paper = g.createLinearGradient(0, 0, CW, CH); paper.addColorStop(0, '#fffdf6'); paper.addColorStop(1, '#f1ebdc'); g.fillStyle = paper; g.fill();
+  if (c === 'j') { // a printed joker: a burst star and the word, no suit
+    const R = rng(v.length * 13 + 3); g.save(); g.translate(CW / 2, CH / 2);
+    g.fillStyle = '#ffd21a'; for (let i = 0; i < 22; i++) spike(g, 0, 0, i / 22 * 6.283 + R() * .1, 170, 60, 10 + R() * 8);
+    g.beginPath(); for (let i = 0; i < 10; i++) { const r = i % 2 ? 46 : 112, a = i / 10 * 6.283 - Math.PI / 2; g.lineTo(Math.cos(a) * r, Math.sin(a) * r); } g.closePath();
+    g.fillStyle = RED; g.fill(); g.lineWidth = 8; g.strokeStyle = INK; g.stroke(); g.restore();
+    g.save(); g.font = `400 54px ${LOGO}`; g.textAlign = 'center'; g.lineJoin = 'round'; g.lineWidth = 10; g.strokeStyle = INK; g.fillStyle = '#fff';
+    for (const [y, r] of [[96, 0], [CH - 60, Math.PI]]) { g.save(); g.translate(CW / 2, y); g.rotate(r); g.strokeText('JOKER', 0, 0); g.fillText('JOKER', 0, 0); g.restore(); }
+    g.restore(); return k;
+  }
   corner(g, c, v); g.save(); g.translate(CW, CH); g.rotate(Math.PI); corner(g, c, v); g.restore();
   if (PIPS[v]) {
     const x0 = 118, x1 = CW - 118, y0 = 120, y1 = CH - 120;
@@ -101,7 +110,7 @@ const cache = new Map();
 // c: suit (s h c d), v: rank; 'x' is a card this player may not see; style picks the back
 export function cardMaterial(c, v, style = 'normal') {
   if (c === 'x' || v === 'back') { const key = 'back:' + style; if (!cache.has(key)) cache.set(key, new THREE.MeshBasicMaterial({ map: toTexture(drawBack(style), false) })); return cache.get(key); }
-  const key = c + v; if (!cache.has(key)) cache.set(key, new THREE.MeshBasicMaterial({ map: toTexture(drawFace(c, v), false) }));
+  const key = c === 'j' ? 'joker' : c + v; if (!cache.has(key)) cache.set(key, new THREE.MeshBasicMaterial({ map: toTexture(drawFace(c, v), false) }));
   return cache.get(key);
 }
 // the cards that fly around the login world
