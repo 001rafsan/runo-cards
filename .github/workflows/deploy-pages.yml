@@ -1,4 +1,4 @@
-name: Deploy RUNO Call Bridge to GitHub Pages
+name: Deploy RUNO Cards to GitHub Pages
 
 on:
   push:
